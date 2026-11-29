@@ -19,6 +19,7 @@ const AnyIcon := Namespace.AnyIcon
 const ADVANCED_RULESET_PROPERTIES: Array[StringName] = [
 	&"scan_regex_include",
 	&"scan_regex_exclude",
+	&"property_expression",
 ]
 
 const DEFAULT_OVERRIDDEN_RULESET_PROPERTIES: Array[StringName] = [
@@ -38,6 +39,8 @@ enum ValidationSubState { INFO, SUCCESS, WARNING, ERROR }
 @onready var scan_regex_include_line_edit: LineEdit = %ScanRegexIncludeLineEdit
 @onready var scan_regex_exclude_label: Label = %ScanRegexExcludeLabel
 @onready var scan_regex_exclude_line_edit: LineEdit = %ScanRegexExcludeLineEdit
+@onready var property_expression_label: Label = %PropertyExpressionLabel
+@onready var property_expression_line_edit: LineEdit = %PropertyExpressionLineEdit
 
 ## Map RegistryScanRuleset properties to the controls that their override buttons should be spawned
 ## before in the scene tree, for additional ruleset editors that need to allow those buttons.
@@ -48,11 +51,13 @@ enum ValidationSubState { INFO, SUCCESS, WARNING, ERROR }
 	&"allowed_file_extensions": allowed_file_extensions_line_edit,
 	&"scan_regex_include": scan_regex_include_line_edit,
 	&"scan_regex_exclude": scan_regex_exclude_line_edit,
+	&"property_expression": property_expression_line_edit,
 }
 
 @onready var advanced_ruleset_properties_to_controls: Dictionary[StringName, Array] = {
 	&"scan_regex_include": [scan_regex_include_label, scan_regex_include_line_edit],
 	&"scan_regex_exclude": [scan_regex_exclude_label, scan_regex_exclude_line_edit],
+	&"property_expression": [property_expression_label, property_expression_line_edit],
 }
 
 ## Map RegistryScanRuleset properties to the names of all editor controls that should be reset and
@@ -67,6 +72,7 @@ enum ValidationSubState { INFO, SUCCESS, WARNING, ERROR }
 	&"allowed_file_extensions": [&"allowed_file_extensions_line_edit"],
 	&"scan_regex_include": [&"scan_regex_include_line_edit"],
 	&"scan_regex_exclude": [&"scan_regex_exclude_line_edit"],
+	&"property_expression": [&"property_expression_line_edit"],
 }
 
 var is_additional_ruleset := false:
@@ -131,6 +137,7 @@ func reset_properties(ruleset_settings: RegistryIO.RegistryScanRuleset) -> void:
 	var update_allowed_file_extensions := not is_additional_ruleset or ruleset_settings.override_properties.has(&"allowed_file_extensions")
 	var update_scan_regex_include := not is_additional_ruleset or ruleset_settings.override_properties.has(&"scan_regex_include")
 	var update_scan_regex_exclude := not is_additional_ruleset or ruleset_settings.override_properties.has(&"scan_regex_exclude")
+	var update_property_expression := not is_additional_ruleset or ruleset_settings.override_properties.has(&"property_expression")
 
 	if update_resource_classes:
 		class_restrictions_tab_container.set_all_values(ruleset_settings.class_restrictions)
@@ -144,6 +151,8 @@ func reset_properties(ruleset_settings: RegistryIO.RegistryScanRuleset) -> void:
 		scan_regex_include_line_edit.text = ruleset_settings.scan_regex_include
 	if update_scan_regex_exclude:
 		scan_regex_exclude_line_edit.text = ruleset_settings.scan_regex_exclude
+	if update_property_expression:
+		property_expression_line_edit.text = ruleset_settings.property_expression
 
 	# Trigger setters for already-set properties
 	is_additional_ruleset = is_additional_ruleset
@@ -220,6 +229,7 @@ func _build_ruleset() -> RegistryIO.RegistryScanRuleset:
 	ruleset.allowed_file_extensions = file_extensions
 	ruleset.scan_regex_include = scan_regex_include_line_edit.text.strip_edges()
 	ruleset.scan_regex_exclude = scan_regex_exclude_line_edit.text.strip_edges()
+	ruleset.property_expression = property_expression_line_edit.text.strip_edges()
 
 	if is_additional_ruleset:
 		for ruleset_property in _registry_scan_ruleset_override_buttons:
@@ -400,4 +410,8 @@ func _on_scan_regex_include_line_edit_text_changed(_new_text: String) -> void:
 
 
 func _on_scan_regex_exclude_line_edit_text_changed(_new_text: String) -> void:
+	inputs_changed.emit()
+
+
+func _on_property_expression_line_edit_text_changed(_new_text: String) -> void:
 	inputs_changed.emit()

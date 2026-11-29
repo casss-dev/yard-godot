@@ -225,8 +225,26 @@ static func sync_from_scan_directories(registry: Registry) -> void:
 
 	# Add
 	for scan_ruleset in settings.get_compiled_rulesets():
+		var compiled_expression: Expression = null
+		if not scan_ruleset.property_expression.strip_edges().is_empty():
+			compiled_expression = Expression.new()
+			var parse_error := compiled_expression.parse(
+				scan_ruleset.property_expression,
+				PackedStringArray(["resource"]),
+			)
+			if parse_error != OK:
+				push_error(
+					"Yard scan expression parse failed for %s: %s (expression: %s)" % [
+						registry.resource_path,
+						compiled_expression.get_error_text(),
+						scan_ruleset.property_expression,
+					]
+				)
+				continue
 		for scan_dir in scan_ruleset.scan_directories:
-			for res in dir_get_matching_resources(scan_dir, scan_ruleset, scan_dir):
+			for res in dir_get_matching_resources(
+				scan_dir, scan_ruleset, scan_dir, false, null, null, compiled_expression
+			):
 				var uid := ResourceUID.path_to_uid(res.resource_path)
 				scanned_uids[uid] = true
 				if add_entry(registry, uid) == OK:
@@ -322,7 +340,7 @@ static func dir_has_matching_resource(path: String, scan_ruleset: RegistryScanRu
 
 ## NOTE: Only one of the ruleset's scan directories can be checked at a time! When multiple are
 ## defined, they should be iterated through in a parent scope.
-static func dir_get_matching_resources(path: String, scan_ruleset: RegistryScanRuleset, base_scan_dir: String, ignore_scan_filters: bool = false, compiled_re_in: RegEx = null, compiled_re_ex: RegEx = null) -> Array[Resource]:
+static func dir_get_matching_resources(path: String, scan_ruleset: RegistryScanRuleset, base_scan_dir: String, ignore_scan_filters: bool = false, compiled_re_in: RegEx = null, compiled_re_ex: RegEx = null, compiled_expression: Expression = null) -> Array[Resource]:
 	var recursive := scan_ruleset.recursive_scan
 	var re_include := _compile_regex(scan_ruleset.scan_regex_include) if not compiled_re_in else compiled_re_in
 	var re_exclude := _compile_regex(scan_ruleset.scan_regex_exclude) if not compiled_re_ex else compiled_re_ex
@@ -342,16 +360,32 @@ static func dir_get_matching_resources(path: String, scan_ruleset: RegistryScanR
 
 		# Do not match the include pattern against directories, as it's a partial path. Only match on leaf (file) paths.
 		if recursive and dir.current_is_dir() and (ignore_scan_filters or _path_passes_scan_filters(rel_next_path, null, re_exclude)):
-			matching_resources += dir_get_matching_resources(abs_next_path, scan_ruleset, base_scan_dir, ignore_scan_filters, re_include, re_exclude)
+			matching_resources += dir_get_matching_resources(abs_next_path, scan_ruleset, base_scan_dir, ignore_scan_filters, re_include, re_exclude, compiled_expression)
 		elif ResourceLoader.exists(abs_next_path) and (ignore_scan_filters or _path_passes_scan_filters(rel_next_path, re_include, re_exclude, scan_ruleset.allowed_file_extensions)):
 			var res := load(abs_next_path)
-			if does_resource_match_class_restrictions(res, scan_ruleset.class_restrictions):
+			if does_resource_match_class_restrictions(res, scan_ruleset.class_restrictions) and _resource_matches_expression(res, compiled_expression):
 				matching_resources.append(res)
 
 		next = dir.get_next()
 
 	dir.list_dir_end()
 	return matching_resources
+
+
+## Evaluate a parsed scan predicate for one candidate; evaluation errors fail closed.
+static func _resource_matches_expression(resource: Resource, expression: Expression) -> bool:
+	if expression == null:
+		return true
+	var result: Variant = expression.execute([resource], null, false)
+	if expression.has_execute_failed():
+		push_error(
+			"Yard scan expression evaluation failed for %s: %s" % [
+				resource.resource_path,
+				expression.get_error_text(),
+			]
+		)
+		return false
+	return bool(result)
 
 
 static func is_valid_registry_output_path(path: String) -> bool:
@@ -627,6 +661,7 @@ class RegistryScanRuleset:
 		&"allowed_file_extensions",
 		&"scan_regex_include",
 		&"scan_regex_exclude",
+		&"property_expression",
 	]
 
 	var class_restrictions: Array[StringName] = []
@@ -635,6 +670,8 @@ class RegistryScanRuleset:
 	var allowed_file_extensions: Array[String] = []
 	var scan_regex_include: String = ""
 	var scan_regex_exclude: String = ""
+	## Optional predicate evaluated with each candidate as the named `resource` input.
+	var property_expression: String = ""
 	## Only relevant for non-default scan rulesets - defines which of these scan properties should
 	## actually be used vs. which should be inherited from the default settings.
 	var override_properties: Array[StringName] = []
