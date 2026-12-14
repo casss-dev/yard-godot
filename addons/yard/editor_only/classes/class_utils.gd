@@ -115,15 +115,15 @@ static func get_inheritance_list(class_type: Variant, include_self: bool = false
 				break
 
 	# Search native node classes
-	keep_searching = true
-
-	while keep_searching:
-		keep_searching = false
+	# The name is not guaranteed to be a class: `Object.get_property_list()` reports
+	# `@export_group` / `@export_category` titles as class descriptors, so callers can pass
+	# names like "State". Querying those against ClassDB logs "Cannot get class '<name>'.",
+	# so stop at the first name that is not a class.
+	while not parent_script.is_empty() and ClassDB.class_exists(parent_script):
 		parent_script = ClassDB.get_parent_class(parent_script)
 
-		if not parent_script == "":
+		if not parent_script.is_empty():
 			inheritance_list.append(parent_script)
-			keep_searching = true
 
 	return inheritance_list
 
